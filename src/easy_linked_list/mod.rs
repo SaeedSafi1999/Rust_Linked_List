@@ -1,341 +1,328 @@
+use std::iter::{self, FusedIterator};
+
+type Link<T> = Option<Box<Node<T>>>;
+
 struct Node<T> {
     data: T,
-    next: Option<Box<Node<T>>>,
+    next: Link<T>,
 }
 
-impl<T> Node<T> {
-    fn new(data: T) -> Self {
-        Node { data, next: None }
-    }
-}
-
-///this is unsize generic list for stored any type
+/// A singly linked list that stores owned values in order.
 ///
+/// Indices start at zero. Adding or removing at the front takes constant
+/// time. Indexed access and operations at the back take linear time.
 ///
 /// # Examples
 ///
 /// ```
-///#[derive(Debug)] //struct example
-///struct Person {
-///    name: String,
-///    age: i32,
-///}
-///let mut persons = List::new(); //declare package
+/// use easy_linked_list::List;
 ///
-///persons.add(Person { name: "saeed".to_string(), age: 25 });// set element
-///
+/// let mut list: List<_> = [2, 3].into_iter().collect();
+/// list.push_front(1);
+/// assert_eq!(list.remove_index(1), Some(2));
+/// assert_eq!(list.into_iter().collect::<Vec<_>>(), vec![1, 3]);
 /// ```
 pub struct List<T> {
-    head: Option<Box<Node<T>>>,
+    head: Link<T>,
+    len: usize,
 }
 
-///this is unsize generic list for stored any type
-///
-///
-/// # Examples
-///
-/// ```
-///#[derive(Debug)] //struct example
-///struct Person {
-///    name: String,
-///    age: i32,
-///}
-///let mut persons = List::new(); //declare package
-///
-///persons.add(Person { name: "saeed".to_string(), age: 25 });// set element
-///
-/// ```
 impl<T> List<T> {
+    /// Creates an empty list.
     pub fn new() -> Self {
-        List { head: None }
+        Self { head: None, len: 0 }
     }
 
-    ///this method used for insert in the list
-    ///
-    ///
-    /// # Examples
-    ///
-    /// ```
-    ///#[derive(Debug)] //struct example
-    ///struct Person {
-    ///    name: String,
-    ///    age: i32,
-    ///}
-    ///let mut persons = List::new(); //declare package
-    ///
-    ///persons.add(Person { name: "saeed".to_string(), age: 25 });// insert element
-    ///
-    /// ```
+    /// Returns the number of elements in constant time.
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    /// Returns whether the list is empty.
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    /// Appends a value to the back of the list.
     pub fn add(&mut self, data: T) {
-        let new_node = Box::new(Node::new(data));
-        match self.head {
-            Some(ref mut head) => {
-                let mut current = head;
-                while let Some(ref mut next_node) = current.next {
-                    current = next_node;
-                }
-                current.next = Some(new_node);
+        self.push_back(data);
+    }
+
+    /// Appends a value to the back of the list in linear time.
+    pub fn push_back(&mut self, data: T) {
+        self.extend(iter::once(data));
+    }
+
+    /// Prepends a value in constant time.
+    pub fn push_front(&mut self, data: T) {
+        self.head = Some(Box::new(Node {
+            data,
+            next: self.head.take(),
+        }));
+        self.len += 1;
+    }
+
+    /// Inserts a value at a zero-based index.
+    ///
+    /// An index equal to the length appends the value. An index greater than
+    /// the length returns the supplied value in `Err`.
+    pub fn insert(&mut self, index: usize, data: T) -> Result<(), T> {
+        match self.link_at_mut(index) {
+            Some(link) => {
+                *link = Some(Box::new(Node {
+                    data,
+                    next: link.take(),
+                }));
+                self.len += 1;
+                Ok(())
             }
-            None => {
-                self.head = Some(new_node);
-            }
+            None => Err(data),
         }
     }
 
-    ///this method used for remove all elements in the list
-    ///
-    ///
-    /// # Examples
-    ///
-    /// ```
-    ///#[derive(Debug)] //struct example
-    ///struct Person {
-    ///    name: String,
-    ///    age: i32,
-    ///}
-    ///let mut persons = List::new(); //declare package
-    ///
-    ///persons.clear();// remove all elements
-    ///
-    /// ```
-    pub fn clear(&mut self) {
-        self.head = None;
+    /// Removes and returns the first value, or returns `None` if empty.
+    pub fn pop_front(&mut self) -> Option<T> {
+        self.remove_index(0)
     }
 
-    ///this method used for insert in the list
-    ///
-    ///# Arguments
-    ///
-    /// * `index` - index of the value you want to get from list.
-    ///
-    ///
-    /// # Examples
-    ///
-    /// ```
-    ///#[derive(Debug)] //struct example
-    ///struct Person {
-    ///    name: String,
-    ///    age: i32,
-    ///}
-    ///let mut persons = List::new(); //declare package
-    ///
-    ///persons.add(Person { name: "saeed".to_string(), age: 25 });// set element index=>0
-    ///persons.add(Person { name: "safi".to_string(), age: 26 });// set element index=>1
-    ///
-    ///persons.get_by_index(1);// get element by index
-    ///
-    /// ```
-    pub fn get_by_index(&self, index: usize) -> Option<&T> {
-        let mut current = &self.head;
-        let mut current_index = 0;
-        while let Some(ref node) = *current {
-            if current_index == index {
-                return Some(&node.data);
-            }
-            current_index += 1;
-            current = &node.next;
-        }
-        None
+    /// Removes and returns the last value, or returns `None` if empty.
+    pub fn pop_back(&mut self) -> Option<T> {
+        self.remove_index(self.len.checked_sub(1)?)
     }
 
-    ///this method used for remove element with specefic index
+    /// Removes and returns a value by zero-based index.
     ///
-    ///# Arguments
-    ///
-    /// * `index` - index of the value you want to get from list.
-    ///
-    ///
-    /// # Examples
-    ///
-    /// ```
-    ///#[derive(Debug)] //struct example
-    ///struct Person {
-    ///    name: String,
-    ///    age: i32,
-    ///}
-    ///let mut persons = List::new(); //declare package
-    ///
-    ///persons.add(Person { name: "saeed".to_string(), age: 25 });// set element index=>0
-    ///persons.add(Person { name: "safi".to_string(), age: 26 });// set element index=>1
-    ///
-    ///persons.remove_index(1);// remove element by index
-    ///
-    /// ```
+    /// Returns `None` when the index is outside the list.
     pub fn remove_index(&mut self, index: usize) -> Option<T> {
-        let mut current = &mut self.head;
-        for _ in 0..index - 1 {
-            if let Some(ref mut node) = *current {
-                current = &mut node.next;
-            } else {
-                return None;
-            }
-        }
-        current.as_mut().and_then(|node| {
-            node.next.take().map(|next_node| {
-                let next_data = next_node.data;
-                node.next = next_node.next;
-                next_data
-            })
-        })
+        let link = self.link_at_mut(index)?;
+        let node = link.take()?;
+        *link = node.next;
+        self.len -= 1;
+        Some(node.data)
     }
 
-    ///this method used for get first element in the list
-    ///
-    ///
-    /// # Examples
-    ///
-    /// ```
-    ///#[derive(Debug)] //struct example
-    ///struct Person {
-    ///    name: String,
-    ///    age: i32,
-    ///}
-    ///let mut persons = List::new(); //declare package
-    ///
-    ///persons.add(Person { name: "saeed".to_string(), age: 25 });// set element
-    ///persons.add(Person { name: "safi".to_string(), age: 26 });// set element
-    ///
-    ///persons.first();// return first element inthe list
-    ///
-    /// ```
+    // The link at len is the empty slot after the last node.
+    fn link_at_mut(&mut self, index: usize) -> Option<&mut Link<T>> {
+        if index > self.len {
+            return None;
+        }
+        let mut link = &mut self.head;
+        for _ in 0..index {
+            link = &mut link.as_mut()?.next;
+        }
+        Some(link)
+    }
+
+    /// Removes all elements.
+    pub fn clear(&mut self) {
+        // Detach each node before dropping it to avoid recursive destruction.
+        while self.pop_front().is_some() {}
+    }
+
+    /// Reverses the list in place in linear time without allocating nodes.
+    pub fn reverse(&mut self) {
+        let mut remaining = self.head.take();
+        while let Some(mut node) = remaining {
+            remaining = node.next.take();
+            node.next = self.head.take();
+            self.head = Some(node);
+        }
+    }
+
+    /// Returns a shared reference to the value at a zero-based index.
+    pub fn get_by_index(&self, index: usize) -> Option<&T> {
+        self.iter().nth(index)
+    }
+
+    /// Returns a mutable reference to the value at a zero-based index.
+    pub fn get_mut(&mut self, index: usize) -> Option<&mut T> {
+        self.iter_mut().nth(index)
+    }
+
+    /// Returns a reference to the first value, or `None` if empty.
     pub fn first(&self) -> Option<&T> {
-        self.head.as_ref().map(|node| &node.data)
+        self.iter().next()
     }
 
-    ///this method used for get last element in the list
-    ///
-    ///
-    /// # Examples
-    ///
-    /// ```
-    ///#[derive(Debug)] //struct example
-    ///struct Person {
-    ///    name: String,
-    ///    age: i32,
-    ///}
-    ///let mut persons = List::new(); //declare package
-    ///
-    ///persons.add(Person { name: "saeed".to_string(), age: 25 });// set element
-    ///persons.add(Person { name: "safi".to_string(), age: 26 });// set element
-    ///
-    ///persons.last();// return last element inthe list
-    ///
-    /// ```
+    /// Returns a reference to the last value, or `None` if empty.
     pub fn last(&self) -> Option<&T> {
-        let mut current = &self.head;
-        while let Some(ref node) = *current {
-            if node.next.is_none() {
-                return Some(&node.data);
-            }
-            current = &node.next;
-        }
-        None
+        self.iter().last()
     }
 
-    ///this method used for get index of element in the list
-    ///
-    ///# Arguments
-    ///
-    /// * `value` - value type that you gave to list<T:as you passed> .
-    ///
-    ///
-    /// # Examples
-    ///
-    /// ```
-    ///let mut list = List::new(); //declare package
-    ///
-    /// // i32 example
-    ///list.add(1);
-    ///list.add(2);
-    ///list.add(4);
-    ///
-    ///println!("Index of 2: {:?}", list.get_index(&2)); //return 1
-    /// ```
-    pub fn get_index(&self, value: &T) -> Option<usize> where T: PartialEq {
-        let mut current = &self.head;
-        let mut index = 0;
-        while let Some(ref node) = *current {
-            if &node.data == value {
-                return Some(index);
-            }
-            index += 1;
-            current = &node.next;
-        }
-        None
+    /// Returns the zero-based index of the first matching value.
+    pub fn get_index(&self, value: &T) -> Option<usize>
+    where
+        T: PartialEq,
+    {
+        self.iter().position(|element| element == value)
     }
 
-    ///this method used for get next element in the list
-    ///
-    ///# Arguments
-    ///
-    /// * `value` - value type that you gave to list<T:as you passed> .
-    ///
-    ///
-    /// # Examples
-    ///
-    /// ```
-    ///let mut list = List::new(); //declare package
-    ///
-    /// // i32 example
-    ///list.add(1);
-    ///list.add(2);
-    ///list.add(4);
-    ///
-    /// println!("Next after 2: {:?}", list.next(&2)); //return 4
-    /// ```
-    pub fn next(&self, value: &T) -> Option<&T> where T: PartialEq {
-        let mut current = &self.head;
-        while let Some(ref node) = *current {
-            if &node.data == value {
-                return node.next.as_ref().map(|next_node| &next_node.data);
-            }
-            current = &node.next;
-        }
-        None
+    /// Returns the value following the first match, if there is one.
+    pub fn next(&self, value: &T) -> Option<&T>
+    where
+        T: PartialEq,
+    {
+        let mut elements = self.iter();
+        elements.find(|element| *element == value)?;
+        elements.next()
     }
 
-    ///this method used for find ount an element is the last of elemnts in the list or not
-    ///
-    ///# Arguments
-    ///
-    /// * `value` - value type that you gave to list<T:as you passed> .
-    ///
-    ///
-    /// # Examples
-    ///
-    /// ```
-    ///let mut list = List::new(); //declare package
-    ///
-    /// // i32 example
-    ///list.add(1);
-    ///list.add(2);
-    ///list.add(4);
-    ///
-    /// println!("Is 3 last index: {:?}", list.is_last_index(&4)); //return true
-    /// ```
-    pub fn is_last_index(&self, value: &T) -> bool where T: PartialEq {
-        if let Some(index) = self.get_index(value) {
-            let mut current = &self.head;
-            let mut i = 0;
-            while let Some(ref node) = *current {
-                if i == index {
-                    return node.next.is_none();
-                }
-                i += 1;
-                current = &node.next;
-            }
-        }
-        false
+    /// Returns whether the first match is at the last index.
+    pub fn is_last_index(&self, value: &T) -> bool
+    where
+        T: PartialEq,
+    {
+        self.get_index(value).map(|index| index + 1) == Some(self.len)
     }
 
-    ///return simple rust array 
+    /// Collects shared references into a vector in list order.
     pub fn to_array(&self) -> Vec<&T> {
-        let mut array = Vec::new();
-        let mut current = &self.head;
-        while let Some(ref node) = *current {
-            array.push(&node.data);
-            current = &node.next;
+        self.iter().collect()
+    }
+
+    /// Iterates over shared references in list order.
+    pub fn iter(&self) -> Iter<'_, T> {
+        Iter {
+            next: self.head.as_deref(),
+            remaining: self.len,
         }
-        array
+    }
+
+    /// Iterates over mutable references in list order.
+    pub fn iter_mut(&mut self) -> IterMut<'_, T> {
+        IterMut {
+            next: self.head.as_deref_mut(),
+            remaining: self.len,
+        }
+    }
+}
+
+impl<T> Default for List<T> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<T> Drop for List<T> {
+    fn drop(&mut self) {
+        self.clear();
+    }
+}
+
+impl<T> Extend<T> for List<T> {
+    fn extend<I: IntoIterator<Item = T>>(&mut self, values: I) {
+        let mut link = &mut self.head;
+        while let Some(node) = link {
+            link = &mut node.next;
+        }
+        for data in values {
+            let node = link.insert(Box::new(Node { data, next: None }));
+            self.len += 1;
+            link = &mut node.next;
+        }
+    }
+}
+
+impl<T> FromIterator<T> for List<T> {
+    fn from_iter<I: IntoIterator<Item = T>>(values: I) -> Self {
+        let mut list = Self::new();
+        list.extend(values);
+        list
+    }
+}
+
+/// A shared iterator over a [`List`].
+pub struct Iter<'a, T> {
+    next: Option<&'a Node<T>>,
+    remaining: usize,
+}
+
+impl<'a, T> Iterator for Iter<'a, T> {
+    type Item = &'a T;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let node = self.next?;
+        self.next = node.next.as_deref();
+        self.remaining -= 1;
+        Some(&node.data)
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        (self.remaining, Some(self.remaining))
+    }
+}
+
+impl<T> ExactSizeIterator for Iter<'_, T> {}
+impl<T> FusedIterator for Iter<'_, T> {}
+
+/// A mutable iterator over a [`List`].
+pub struct IterMut<'a, T> {
+    next: Option<&'a mut Node<T>>,
+    remaining: usize,
+}
+
+impl<'a, T> Iterator for IterMut<'a, T> {
+    type Item = &'a mut T;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let node = self.next.take()?;
+        self.next = node.next.as_deref_mut();
+        self.remaining -= 1;
+        Some(&mut node.data)
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        (self.remaining, Some(self.remaining))
+    }
+}
+
+impl<T> ExactSizeIterator for IterMut<'_, T> {}
+impl<T> FusedIterator for IterMut<'_, T> {}
+
+/// An iterator that consumes a [`List`] and yields its values.
+pub struct IntoIter<T> {
+    list: List<T>,
+}
+
+impl<T> Iterator for IntoIter<T> {
+    type Item = T;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        self.list.pop_front()
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        let remaining = self.list.len();
+        (remaining, Some(remaining))
+    }
+}
+
+impl<T> ExactSizeIterator for IntoIter<T> {}
+impl<T> FusedIterator for IntoIter<T> {}
+
+impl<'a, T> IntoIterator for &'a List<T> {
+    type Item = &'a T;
+    type IntoIter = Iter<'a, T>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
+    }
+}
+
+impl<'a, T> IntoIterator for &'a mut List<T> {
+    type Item = &'a mut T;
+    type IntoIter = IterMut<'a, T>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter_mut()
+    }
+}
+
+impl<T> IntoIterator for List<T> {
+    type Item = T;
+    type IntoIter = IntoIter<T>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        IntoIter { list: self }
     }
 }
